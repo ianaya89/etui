@@ -13,7 +13,16 @@ import (
 	"github.com/ianaya89/etcdtl-tui/internal/ui"
 )
 
+// version is injected at build time via -ldflags "-X main.version=...".
+var version = "dev"
+
 func main() {
+	for _, a := range os.Args[1:] {
+		if a == "--version" || a == "-v" || a == "version" {
+			fmt.Println("etui", version)
+			return
+		}
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "etui:", err)
 		os.Exit(1)

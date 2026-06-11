@@ -1,0 +1,62 @@
+version: 2
+
+project_name: etui
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: etui
+    main: .
+    binary: etui
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: etui
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+      - "^chore:"
+
+release:
+  draft: false
+  prerelease: auto
+
+homebrew_casks:
+  - name: etui
+    repository:
+      owner: ianaya89
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: "https://github.com/ianaya89/etcdtl-tui"
+    description: "Terminal UI for browsing and managing etcd clusters"
+    # strip the macOS quarantine attribute so the binary runs without a prompt
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/etui"]
+          end

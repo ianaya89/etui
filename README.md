@@ -24,6 +24,31 @@ etui connects to etcd via CLI flags, `ETCDCTL_*` environment variables, or a YAM
 
 ## Installation
 
+Prebuilt binaries are published for:
+
+| OS | Architectures |
+|---|---|
+| Linux | `amd64`, `arm64` |
+| macOS | `amd64` (Intel), `arm64` (Apple Silicon) |
+
+### Install script
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ianaya89/etcdtl-tui/main/install.sh | sh
+```
+
+Downloads the right release tarball, verifies its checksum, and installs `etui` to `~/.local/bin`. Override with `ETUI_VERSION` (a specific tag) or `ETUI_INSTALL_DIR` (target directory).
+
+### Homebrew
+
+```sh
+brew install ianaya89/tap/etui
+```
+
+### Prebuilt binary
+
+Download the archive for your platform from the [Releases](https://github.com/ianaya89/etcdtl-tui/releases) page, extract it, and place `etui` somewhere on your `$PATH`.
+
 ### From source
 
 ```sh
@@ -31,10 +56,6 @@ git clone https://github.com/ianaya89/etcdtl-tui
 cd etcdtl-tui
 go build -o bin/etui .
 ```
-
-### Prebuilt binary
-
-Download the binary for your platform from the [Releases](https://github.com/ianaya89/etcdtl-tui/releases) page and place it somewhere on your `$PATH`.
 
 ---
 
@@ -260,6 +281,17 @@ go test ./...
 > **Warning:** the test suite runs against a live etcd at `127.0.0.1:2379`. Override with `ETCD_TEST_ENDPOINT`. `TestMaintenance` defragments, compacts, and snapshots the target cluster — never run the suite against production.
 
 `demo.tape` contains a [VHS](https://github.com/charmbracelet/vhs) script; run `vhs demo.tape` to regenerate `demo.gif`.
+
+### Releasing
+
+Releases are automated with [GoReleaser](https://goreleaser.com). Pushing a `v*` tag triggers the [release workflow](.github/workflows/release.yml), which cross-compiles the Linux/macOS binaries, publishes a GitHub release with archives and checksums, and updates the Homebrew tap.
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Validate the config locally with `goreleaser check`, or dry-run the whole pipeline with `goreleaser release --snapshot --clean --skip=publish`. The release job needs a `HOMEBREW_TAP_TOKEN` repository secret (a PAT with write access to `ianaya89/homebrew-tap`).
 
 ---
 
