@@ -118,7 +118,7 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 |---|---|
 | `↑` / `k` | Move up |
 | `↓` / `j` | Move down |
-| `Enter` | Open value full-screen (scrollable; `Esc`/`q` to close). In tree mode, expand/collapse the directory under the cursor |
+| `Enter` | Open value full-screen (scrollable; `/` to search, `Esc`/`q` to close). In tree mode, expand/collapse the directory under the cursor |
 | `t` | Toggle tree / flat view |
 | `→` / `l` | Expand directory (tree mode) |
 | `←` / `h` | Collapse directory (tree mode) |
@@ -139,7 +139,9 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 
 **Fuzzy find** (`/`) filters the loaded keys client-side as you type; `↑`/`↓` (or `Ctrl+P`/`Ctrl+N`) move the selection, `Enter` keeps the filter, `Esc` clears it. Use **scope prefix** (`p`) to control how many keys are loaded from the server in the first place — useful on large clusters.
 
-**Editor**: `Tab` switches between the key field and the value area. `Ctrl+S` saves. `Esc` cancels.
+**Full-screen value viewer** (`Enter`): scroll with `↑`/`↓`/PgUp/PgDn. Press `/` to search within the value — type a query (case-insensitive, matches highlighted), `Enter` to lock it in, then `n`/`N` to jump to the next/previous match. `Esc` clears the search; `Esc`/`q` again closes the viewer.
+
+**Editor**: `Tab` switches between the key field and the value area. `Ctrl+E` opens the value in `$EDITOR` (falls back to `vi`) for editing large or structured values, reading the result back on save. `Ctrl+S` saves to etcd. `Esc` cancels.
 
 ### Watch Tab
 

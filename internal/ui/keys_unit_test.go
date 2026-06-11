@@ -155,6 +155,67 @@ func contains(ss []string, s string) bool {
 	return false
 }
 
+func TestPagerSearch(t *testing.T) {
+	m := keysWith("/k")
+	m.setSize(100, 30)
+	m.selectedVal = &etcd.KV{Key: "/k", Value: []byte("line one\nfoo here\nthree\nfoo again\nlast")}
+
+	m.vQuery = "foo"
+	m.applySearch()
+	if len(m.vMatches) != 2 || m.vMatches[0] != 1 || m.vMatches[1] != 3 {
+		t.Fatalf("match lines wrong: %v", m.vMatches)
+	}
+	if m.vMatchIdx != 0 {
+		t.Errorf("first match not selected: %d", m.vMatchIdx)
+	}
+
+	m.jumpMatch(1)
+	if m.vMatchIdx != 1 {
+		t.Errorf("jump next: want 1 got %d", m.vMatchIdx)
+	}
+	m.jumpMatch(1) // wraps
+	if m.vMatchIdx != 0 {
+		t.Errorf("jump wrap: want 0 got %d", m.vMatchIdx)
+	}
+	m.jumpMatch(-1) // wraps backward
+	if m.vMatchIdx != 1 {
+		t.Errorf("jump prev wrap: want 1 got %d", m.vMatchIdx)
+	}
+
+	m.exitSearch()
+	if len(m.vMatches) != 0 || m.vQuery != "" {
+		t.Errorf("exitSearch did not reset: matches=%v query=%q", m.vMatches, m.vQuery)
+	}
+}
+
+func TestHighlightAll(t *testing.T) {
+	// lipgloss emits no ANSI in a non-TTY test env, so assert on text content:
+	// every original character must survive (no drops, no duplication).
+	out := highlightAll("Foo and foo", "foo", newStyles().matchHi)
+	if got := stripCodes(out); got != "Foo and foo" {
+		t.Errorf("highlight altered text: %q", got)
+	}
+	// No match → returned unchanged.
+	if highlightAll("nothing", "zzz", newStyles().matchHi) != "nothing" {
+		t.Error("no-match case modified the line")
+	}
+}
+
+// stripCodes removes ANSI escape sequences so assertions are profile-independent.
+func stripCodes(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b {
+			for i < len(s) && s[i] != 'm' {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 func TestFullValueViewer(t *testing.T) {
 	m := keysWith("/app/config/feature_flags")
 	m.setSize(100, 30)
@@ -185,7 +246,7 @@ func TestShortcutsPerMode(t *testing.T) {
 	}
 	m.mode = modeValue
 	got := m.shortcuts()
-	if len(got) == 0 || got[0].desc != "scroll" {
+	if len(got) == 0 || got[0].desc != "search" {
 		t.Errorf("value-mode shortcuts unexpected: %+v", got)
 	}
 }

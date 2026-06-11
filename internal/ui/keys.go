@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/atotto/clipboard"
@@ -69,6 +71,13 @@ type keysModel struct {
 	selectedKey string
 	selectedVal *etcd.KV
 	delPrefix   bool
+
+	// in-pager search (modeValue)
+	vSearch   int // 0 off, 1 typing, 2 navigating matches
+	searchIn  textinput.Model
+	vQuery    string
+	vMatches  []int // line offsets that contain a match
+	vMatchIdx int
 }
 
 // --- messages ---
@@ -86,7 +95,10 @@ type opDoneMsg struct {
 func newKeysModel(ctx context.Context, c *etcd.Client, st styles, km keyMap) keysModel {
 	in := textinput.New()
 	in.Prompt = "fuzzy> "
+	si := textinput.New()
+	si.Prompt = "search> "
 	m := keysModel{
+		searchIn: si,
 		ctx:      ctx,
 		client:   c,
 		styles:   st,
@@ -141,6 +153,13 @@ func (m keysModel) Update(msg tea.Msg) (keysModel, tea.Cmd) {
 		m.selectedVal = msg.kv
 		m.preview.GotoTop()
 		m.renderPreview()
+		return m, nil
+
+	case externalEditMsg:
+		if msg.err != nil {
+			return m, func() tea.Msg { return wrapErr("editor", msg.err) }
+		}
+		m.editor.setValue(msg.content)
 		return m, nil
 
 	case opDoneMsg:
@@ -216,6 +235,9 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 			m.mode = modeBrowse
 			return m, m.putKey(k, v)
 		}
+		if msg.Type == tea.KeyCtrlE {
+			return m, openExternalEditor(m.editor.value())
+		}
 		var cmd tea.Cmd
 		m.editor, cmd = m.editor.Update(msg)
 		return m, cmd
@@ -234,14 +256,7 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 		}
 
 	case modeValue:
-		switch msg.String() {
-		case "esc", "enter", "q":
-			m.mode = modeBrowse
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.full, cmd = m.full.Update(msg)
-		return m, cmd
+		return m.handleValueKey(msg)
 
 	case modeExport, modeImport:
 		switch msg.String() {
@@ -362,6 +377,143 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 // recompute rebuilds the visible rows from items + query and clamps the cursor.
 // Tree mode wins when active and no fuzzy query is set; fuzzy always falls back
 // to a flat list (a ranked tree makes no sense).
+// handleValueKey drives the full-screen value pager, including in-pager search.
+func (m keysModel) handleValueKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
+	if m.vSearch == 1 { // typing a query
+		switch msg.String() {
+		case "enter":
+			if len(m.vMatches) > 0 {
+				m.vSearch = 2
+			} else {
+				m.vSearch = 0
+				m.exitSearch()
+			}
+			return m, nil
+		case "esc":
+			m.vSearch = 0
+			m.exitSearch()
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.searchIn, cmd = m.searchIn.Update(msg)
+		m.vQuery = m.searchIn.Value()
+		m.applySearch()
+		return m, cmd
+	}
+
+	if m.vSearch == 2 { // navigating matches
+		switch msg.String() {
+		case "n":
+			m.jumpMatch(1)
+			return m, nil
+		case "N":
+			m.jumpMatch(-1)
+			return m, nil
+		case "/":
+			m.vSearch = 1
+			m.searchIn.Focus()
+			return m, textinput.Blink
+		case "esc":
+			m.vSearch = 0
+			m.exitSearch()
+			return m, nil
+		case "enter", "q":
+			m.closeValue()
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.full, cmd = m.full.Update(msg)
+		return m, cmd
+	}
+
+	// normal pager
+	switch msg.String() {
+	case "/":
+		m.vSearch = 1
+		m.vQuery = ""
+		m.searchIn.SetValue("")
+		m.searchIn.Focus()
+		return m, textinput.Blink
+	case "esc", "enter", "q":
+		m.closeValue()
+		return m, nil
+	}
+	var cmd tea.Cmd
+	m.full, cmd = m.full.Update(msg)
+	return m, cmd
+}
+
+func (m *keysModel) closeValue() {
+	m.mode = modeBrowse
+	m.vSearch = 0
+	m.exitSearch()
+}
+
+// exitSearch restores the colored (non-search) pager content.
+func (m *keysModel) exitSearch() {
+	m.vQuery = ""
+	m.vMatches = nil
+	m.vMatchIdx = 0
+	if m.selectedVal != nil {
+		m.full.SetContent(m.styles.formatValue(m.selectedVal, m.full.Width))
+	}
+}
+
+// applySearch rebuilds the pager as plain text with case-insensitive matches
+// highlighted, records the lines that contain a match, and jumps to the first.
+func (m *keysModel) applySearch() {
+	if m.selectedVal == nil || m.vQuery == "" {
+		m.exitSearch()
+		return
+	}
+	lines := strings.Split(string(m.selectedVal.Value), "\n")
+	q := strings.ToLower(m.vQuery)
+	var matchLines []int
+	var b strings.Builder
+	for i, line := range lines {
+		if strings.Contains(strings.ToLower(line), q) {
+			matchLines = append(matchLines, i)
+			b.WriteString(highlightAll(line, m.vQuery, m.styles.matchHi))
+		} else {
+			b.WriteString(m.styles.value.Render(line))
+		}
+		b.WriteString("\n")
+	}
+	m.full.SetContent(b.String())
+	m.vMatches = matchLines
+	m.vMatchIdx = 0
+	if len(matchLines) > 0 {
+		m.full.SetYOffset(matchLines[0])
+	}
+}
+
+func (m *keysModel) jumpMatch(dir int) {
+	if len(m.vMatches) == 0 {
+		return
+	}
+	m.vMatchIdx = (m.vMatchIdx + dir + len(m.vMatches)) % len(m.vMatches)
+	m.full.SetYOffset(m.vMatches[m.vMatchIdx])
+}
+
+// highlightAll wraps every case-insensitive occurrence of q in line with style.
+func highlightAll(line, q string, style lipgloss.Style) string {
+	lower := strings.ToLower(line)
+	lq := strings.ToLower(q)
+	var b strings.Builder
+	for {
+		idx := strings.Index(lower, lq)
+		if idx < 0 {
+			b.WriteString(line)
+			break
+		}
+		b.WriteString(line[:idx])
+		b.WriteString(style.Render(line[idx : idx+len(q)]))
+		line = line[idx+len(q):]
+		lower = lower[idx+len(q):]
+	}
+	return b.String()
+}
+
 func (m *keysModel) recompute() {
 	if m.treeMode && m.query == "" {
 		m.rows = flattenTree(buildTree(m.items), m.expanded)
@@ -432,6 +584,45 @@ func (m keysModel) loadKeys(scope string) tea.Cmd {
 		}
 		return keysLoadedMsg{scope: scope, items: items}
 	}
+}
+
+type externalEditMsg struct {
+	content string
+	err     error
+}
+
+// openExternalEditor writes the value to a temp file, hands the terminal to
+// $EDITOR (falling back to vi), then reads the edited content back.
+func openExternalEditor(value string) tea.Cmd {
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		editor = "vi"
+	}
+	f, err := os.CreateTemp("", "etui-value-*.txt")
+	if err != nil {
+		return func() tea.Msg { return externalEditMsg{err: err} }
+	}
+	path := f.Name()
+	_, werr := f.WriteString(value)
+	f.Close()
+	if werr != nil {
+		os.Remove(path)
+		return func() tea.Msg { return externalEditMsg{err: werr} }
+	}
+	cmd := exec.Command(editor, path)
+	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+		if err != nil {
+			os.Remove(path)
+			return externalEditMsg{err: err}
+		}
+		data, rerr := os.ReadFile(path)
+		os.Remove(path)
+		if rerr != nil {
+			return externalEditMsg{err: rerr}
+		}
+		// Editors typically append a trailing newline; drop a single one.
+		return externalEditMsg{content: strings.TrimSuffix(string(data), "\n")}
+	})
 }
 
 // yank copies text to the OS clipboard, reporting success or failure.
@@ -550,7 +741,19 @@ func (m keysModel) View() string {
 		head := m.styles.title.Render(" value ") + " " + m.styles.label.Render(truncate(title, m.width-12)) +
 			m.styles.dim.Render(fmt.Sprintf("  %3.0f%%", m.full.ScrollPercent()*100))
 		box := m.styles.paneActive.Width(m.width - 2).Height(m.full.Height + 2).Render(m.full.View())
-		return lipgloss.JoinVertical(lipgloss.Left, head, box)
+		bottom := m.styles.dim.Render("/: search · ↑↓: scroll · esc: back")
+		switch m.vSearch {
+		case 1:
+			bottom = m.styles.statusBar.Width(m.width).Render(m.searchIn.View())
+		case 2:
+			pos := "no matches"
+			if len(m.vMatches) > 0 {
+				pos = fmt.Sprintf("match %d/%d", m.vMatchIdx+1, len(m.vMatches))
+			}
+			bottom = m.styles.statusBar.Width(m.width).Render(
+				m.styles.matchHi.Render(" /"+m.vQuery) + "  " + m.styles.dim.Render(pos+" · n/N: next/prev · esc: clear"))
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, head, box, bottom)
 	}
 	listW := m.listWidth()
 	list := m.renderList(listW)
@@ -670,7 +873,14 @@ func (m keysModel) shortcuts() []shortcut {
 	case modeConfirmDel:
 		return []shortcut{{"y", "delete"}, {"n", "cancel"}}
 	case modeValue:
-		return []shortcut{{"↑↓", "scroll"}, {"pgup/pgdn", "page"}, {"esc", "back"}}
+		switch m.vSearch {
+		case 1:
+			return []shortcut{{"type", "search"}, {"enter", "go"}, {"esc", "cancel"}}
+		case 2:
+			return []shortcut{{"n/N", "next/prev"}, {"/", "search"}, {"esc", "clear"}, {"q", "back"}}
+		default:
+			return []shortcut{{"/", "search"}, {"↑↓", "scroll"}, {"pgup/pgdn", "page"}, {"esc", "back"}}
+		}
 	case modeExport:
 		return []shortcut{{"type", "path"}, {"enter", "export"}, {"esc", "cancel"}}
 	case modeImport:

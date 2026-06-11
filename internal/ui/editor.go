@@ -59,6 +59,9 @@ func (e *editorModel) openEdit(key, val string) {
 func (e editorModel) key() string   { return e.keyIn.Value() }
 func (e editorModel) value() string { return e.valIn.Value() }
 
+// setValue replaces the value-area contents (used after an external $EDITOR session).
+func (e *editorModel) setValue(v string) { e.valIn.SetValue(v) }
+
 func (e editorModel) focusCmd() tea.Cmd { return textinput.Blink }
 
 func (e editorModel) Update(msg tea.Msg) (editorModel, tea.Cmd) {
@@ -98,7 +101,7 @@ func (e editorModel) View() string {
 		e.styles.label.Render("Value"),
 		valBox.Width(e.width-4).Render(e.valIn.View()),
 		"",
-		e.styles.dim.Render("tab: switch field · ctrl+s: save · esc: cancel"),
+		e.styles.dim.Render("tab: switch field · ctrl+e: $EDITOR · ctrl+s: save · esc: cancel"),
 	)
 	return body
 }
