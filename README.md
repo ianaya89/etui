@@ -2,7 +2,7 @@
 
 A terminal UI for browsing and managing etcd clusters, built with [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
-Four tabs cover the most common day-to-day tasks: browsing and editing keys, watching live events on a prefix, managing leases, and inspecting cluster membership and maintenance.
+Five tabs cover the most common day-to-day tasks: browsing and editing keys, watching live events on a prefix, managing leases, exploring auth (users/roles/permissions), and inspecting cluster membership and maintenance.
 
 ---
 
@@ -156,6 +156,16 @@ Lists active leases with their ID, remaining TTL, and attached-key count. The ri
 | `↑` / `k` | Move up |
 | `↓` / `j` | Move down |
 | `x` | Revoke the lease and delete its keys (prompts `y/n`) |
+| `r` | Refresh |
+
+### Auth Tab
+
+Read-only explorer for the cluster's RBAC. The header shows whether auth is enabled and the current auth revision. The left pane lists users and roles in two sections; the right pane shows the selected user's granted roles, or the selected role's permissions (mode + key/prefix/range).
+
+| Key | Action |
+|---|---|
+| `↑` / `k` | Move up |
+| `↓` / `j` | Move down |
 | `r` | Refresh |
 
 ### Cluster Tab

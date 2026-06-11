@@ -10,6 +10,7 @@ import (
 	"sort"
 
 	"github.com/ianaya89/etcdtl-tui/internal/config"
+	"go.etcd.io/etcd/api/v3/authpb"
 	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
@@ -243,6 +244,95 @@ func (c *Client) Members(ctx context.Context) ([]Member, error) {
 
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 	return members, nil
+}
+
+// AuthInfo summarizes the cluster's authentication state.
+type AuthInfo struct {
+	Enabled  bool
+	Revision uint64
+}
+
+// User is an auth user and the roles granted to it.
+type User struct {
+	Name  string
+	Roles []string
+}
+
+// Perm is a single permission grant within a role.
+type Perm struct {
+	Mode     string // READ | WRITE | READWRITE
+	Key      string
+	RangeEnd string
+}
+
+// Role is an auth role and its permissions.
+type Role struct {
+	Name  string
+	Perms []Perm
+}
+
+// AuthStatus reports whether auth is enabled and the current auth revision.
+func (c *Client) AuthStatus(ctx context.Context) (AuthInfo, error) {
+	resp, err := c.c.AuthStatus(ctx)
+	if err != nil {
+		return AuthInfo{}, err
+	}
+	return AuthInfo{Enabled: resp.Enabled, Revision: resp.AuthRevision}, nil
+}
+
+// Users lists auth users with their granted roles.
+func (c *Client) Users(ctx context.Context) ([]User, error) {
+	resp, err := c.c.UserList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]User, 0, len(resp.Users))
+	for _, name := range resp.Users {
+		u := User{Name: name}
+		if ug, err := c.c.UserGet(ctx, name); err == nil {
+			u.Roles = ug.Roles
+		}
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// Roles lists auth roles with their permissions.
+func (c *Client) Roles(ctx context.Context) ([]Role, error) {
+	resp, err := c.c.RoleList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Role, 0, len(resp.Roles))
+	for _, name := range resp.Roles {
+		r := Role{Name: name}
+		if rg, err := c.c.RoleGet(ctx, name); err == nil {
+			for _, p := range rg.Perm {
+				r.Perms = append(r.Perms, Perm{
+					Mode:     permMode(p.PermType),
+					Key:      string(p.Key),
+					RangeEnd: string(p.RangeEnd),
+				})
+			}
+		}
+		out = append(out, r)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func permMode(t authpb.Permission_Type) string {
+	switch t {
+	case authpb.READ:
+		return "READ"
+	case authpb.WRITE:
+		return "WRITE"
+	case authpb.READWRITE:
+		return "READWRITE"
+	default:
+		return t.String()
+	}
 }
 
 // Lease describes a lease and the keys attached to it.

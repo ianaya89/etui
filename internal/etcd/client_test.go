@@ -65,6 +65,61 @@ func TestLeasesAndRevoke(t *testing.T) {
 	}
 }
 
+func TestAuthListing(t *testing.T) {
+	c, ctx := testClient(t)
+
+	// Set up a role with a permission and a user holding that role.
+	if _, err := c.c.RoleAdd(ctx, "_etui_role"); err != nil {
+		t.Fatalf("role add: %v", err)
+	}
+	t.Cleanup(func() { c.c.RoleDelete(ctx, "_etui_role") })
+	if _, err := c.c.RoleGrantPermission(ctx, "_etui_role", "/cfg/", "/cfg0", clientv3.PermissionType(clientv3.PermReadWrite)); err != nil {
+		t.Fatalf("grant perm: %v", err)
+	}
+	if _, err := c.c.UserAdd(ctx, "_etui_user", "pw"); err != nil {
+		t.Fatalf("user add: %v", err)
+	}
+	t.Cleanup(func() { c.c.UserDelete(ctx, "_etui_user") })
+	if _, err := c.c.UserGrantRole(ctx, "_etui_user", "_etui_role"); err != nil {
+		t.Fatalf("grant role: %v", err)
+	}
+
+	if _, err := c.AuthStatus(ctx); err != nil {
+		t.Errorf("auth status: %v", err)
+	}
+
+	users, err := c.Users(ctx)
+	if err != nil {
+		t.Fatalf("users: %v", err)
+	}
+	var u *User
+	for i := range users {
+		if users[i].Name == "_etui_user" {
+			u = &users[i]
+		}
+	}
+	if u == nil || len(u.Roles) == 0 || u.Roles[0] != "_etui_role" {
+		t.Fatalf("user/roles wrong: %+v", u)
+	}
+
+	roles, err := c.Roles(ctx)
+	if err != nil {
+		t.Fatalf("roles: %v", err)
+	}
+	var r *Role
+	for i := range roles {
+		if roles[i].Name == "_etui_role" {
+			r = &roles[i]
+		}
+	}
+	if r == nil || len(r.Perms) == 0 {
+		t.Fatalf("role/perms wrong: %+v", r)
+	}
+	if r.Perms[0].Mode != "READWRITE" || r.Perms[0].Key != "/cfg/" {
+		t.Errorf("perm detail wrong: %+v", r.Perms[0])
+	}
+}
+
 func TestMaintenance(t *testing.T) {
 	c, ctx := testClient(t)
 

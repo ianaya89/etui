@@ -17,10 +17,11 @@ const (
 	tabKeys tab = iota
 	tabWatch
 	tabLeases
+	tabAuth
 	tabCluster
 )
 
-var tabNames = []string{"Keys", "Watch", "Leases", "Cluster"}
+var tabNames = []string{"Keys", "Watch", "Leases", "Auth", "Cluster"}
 
 // Model is the root Bubble Tea model. It owns the etcd client, dispatches window
 // and key events, and delegates rendering to the active sub-view.
@@ -37,6 +38,7 @@ type Model struct {
 	keysView keysModel
 	watch    watchModel
 	leases   leaseModel
+	auth     authModel
 	cluster  clusterModel
 
 	status string // transient status line message
@@ -56,6 +58,7 @@ func New(ctx context.Context, client *etcd.Client) Model {
 		keysView: newKeysModel(ctx, client, st, km),
 		watch:    newWatchModel(ctx, client, st, km),
 		leases:   newLeaseModel(ctx, client, st, km),
+		auth:     newAuthModel(ctx, client, st, km),
 		cluster:  newClusterModel(ctx, client, st, km),
 	}
 }
@@ -112,6 +115,8 @@ func (m Model) routeToActive(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.watch, cmd = m.watch.Update(msg)
 	case tabLeases:
 		m.leases, cmd = m.leases.Update(msg)
+	case tabAuth:
+		m.auth, cmd = m.auth.Update(msg)
 	case tabCluster:
 		m.cluster, cmd = m.cluster.Update(msg)
 	}
@@ -127,6 +132,8 @@ func (m *Model) onTabEnter() tea.Cmd {
 		return m.watch.Init()
 	case tabLeases:
 		return m.leases.Init()
+	case tabAuth:
+		return m.auth.Init()
 	}
 	return nil
 }
@@ -149,6 +156,7 @@ func (m *Model) propagateSize() {
 	m.keysView.setSize(m.width, bodyH)
 	m.watch.setSize(m.width, bodyH)
 	m.leases.setSize(m.width, bodyH)
+	m.auth.setSize(m.width, bodyH)
 	m.cluster.setSize(m.width, bodyH)
 }
 
@@ -164,6 +172,8 @@ func (m Model) View() string {
 		body = m.watch.View()
 	case tabLeases:
 		body = m.leases.View()
+	case tabAuth:
+		body = m.auth.View()
 	case tabCluster:
 		body = m.cluster.View()
 	}
@@ -184,6 +194,8 @@ func (m Model) activeShortcuts() []shortcut {
 		return m.watch.shortcuts()
 	case tabLeases:
 		return m.leases.shortcuts()
+	case tabAuth:
+		return m.auth.shortcuts()
 	case tabCluster:
 		return m.cluster.shortcuts()
 	}
