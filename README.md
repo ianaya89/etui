@@ -2,7 +2,7 @@
 
 A terminal UI for browsing and managing etcd clusters, built with [Bubble Tea](https://github.com/charmbracelet/bubbletea).
 
-Three tabs cover the most common day-to-day tasks: browsing and editing keys, watching live events on a prefix, and inspecting cluster membership.
+Four tabs cover the most common day-to-day tasks: browsing and editing keys, watching live events on a prefix, managing leases, and inspecting cluster membership and maintenance.
 
 ---
 
@@ -146,6 +146,17 @@ Stream live PUT/DELETE events on a prefix. Each event shows a sequence number, r
 | `w` | Start / stop watch |
 | `/` | Set prefix |
 | `c` | Clear event log |
+
+### Leases Tab
+
+Lists active leases with their ID, remaining TTL, and attached-key count. The right pane shows the selected lease's TTL (remaining + granted) and the full list of keys bound to it.
+
+| Key | Action |
+|---|---|
+| `↑` / `k` | Move up |
+| `↓` / `j` | Move down |
+| `x` | Revoke the lease and delete its keys (prompts `y/n`) |
+| `r` | Refresh |
 
 ### Cluster Tab
 

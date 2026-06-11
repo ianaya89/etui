@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ianaya89/etcdtl-tui/internal/config"
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
 func testClient(t *testing.T) (*Client, context.Context) {
@@ -24,6 +25,44 @@ func testClient(t *testing.T) (*Client, context.Context) {
 	}
 	t.Cleanup(func() { c.Close() })
 	return c, ctx
+}
+
+func TestLeasesAndRevoke(t *testing.T) {
+	c, ctx := testClient(t)
+
+	// Grant a lease and attach a key (raw client, same package).
+	gr, err := c.c.Grant(ctx, 300)
+	if err != nil {
+		t.Fatalf("grant: %v", err)
+	}
+	if _, err := c.c.Put(ctx, "/_lease/k", "v", clientv3.WithLease(gr.ID)); err != nil {
+		t.Fatalf("put with lease: %v", err)
+	}
+
+	leases, err := c.Leases(ctx)
+	if err != nil {
+		t.Fatalf("leases: %v", err)
+	}
+	var found *Lease
+	for i := range leases {
+		if leases[i].ID == int64(gr.ID) {
+			found = &leases[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("granted lease %x not listed", gr.ID)
+	}
+	if found.GrantedTTL != 300 || len(found.Keys) == 0 {
+		t.Errorf("lease detail wrong: %+v", found)
+	}
+
+	if err := c.Revoke(ctx, int64(gr.ID)); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	// Key attached to the lease is gone after revoke.
+	if kv, _ := c.Get(ctx, "/_lease/k"); kv != nil {
+		t.Errorf("key survived lease revoke")
+	}
 }
 
 func TestMaintenance(t *testing.T) {

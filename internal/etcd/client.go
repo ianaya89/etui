@@ -245,6 +245,44 @@ func (c *Client) Members(ctx context.Context) ([]Member, error) {
 	return members, nil
 }
 
+// Lease describes a lease and the keys attached to it.
+type Lease struct {
+	ID         int64
+	TTL        int64 // remaining seconds
+	GrantedTTL int64
+	Keys       []string
+}
+
+// Leases lists active leases with their TTL and attached keys.
+func (c *Client) Leases(ctx context.Context) ([]Lease, error) {
+	resp, err := c.c.Leases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Lease, 0, len(resp.Leases))
+	for _, ls := range resp.Leases {
+		ttl, err := c.c.TimeToLive(ctx, ls.ID, clientv3.WithAttachedKeys())
+		l := Lease{ID: int64(ls.ID)}
+		if err == nil {
+			l.TTL = ttl.TTL
+			l.GrantedTTL = ttl.GrantedTTL
+			for _, k := range ttl.Keys {
+				l.Keys = append(l.Keys, string(k))
+			}
+			sort.Strings(l.Keys)
+		}
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// Revoke deletes a lease and all keys attached to it.
+func (c *Client) Revoke(ctx context.Context, id int64) error {
+	_, err := c.c.Revoke(ctx, clientv3.LeaseID(id))
+	return err
+}
+
 // Alarm is a single active cluster alarm (e.g. NOSPACE, CORRUPT).
 type Alarm struct {
 	MemberID uint64

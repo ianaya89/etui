@@ -16,10 +16,11 @@ type tab int
 const (
 	tabKeys tab = iota
 	tabWatch
+	tabLeases
 	tabCluster
 )
 
-var tabNames = []string{"Keys", "Watch", "Cluster"}
+var tabNames = []string{"Keys", "Watch", "Leases", "Cluster"}
 
 // Model is the root Bubble Tea model. It owns the etcd client, dispatches window
 // and key events, and delegates rendering to the active sub-view.
@@ -35,6 +36,7 @@ type Model struct {
 	active   tab
 	keysView keysModel
 	watch    watchModel
+	leases   leaseModel
 	cluster  clusterModel
 
 	status string // transient status line message
@@ -53,6 +55,7 @@ func New(ctx context.Context, client *etcd.Client) Model {
 		active:   tabKeys,
 		keysView: newKeysModel(ctx, client, st, km),
 		watch:    newWatchModel(ctx, client, st, km),
+		leases:   newLeaseModel(ctx, client, st, km),
 		cluster:  newClusterModel(ctx, client, st, km),
 	}
 }
@@ -89,10 +92,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keys.Quit):
 			return m, tea.Quit
 		case key.Matches(msg, m.keys.Tab):
-			m.active = (m.active + 1) % 3
+			m.active = (m.active + 1) % tab(len(tabNames))
 			return m, m.onTabEnter()
 		case key.Matches(msg, m.keys.ShiftTab):
-			m.active = (m.active + 2) % 3
+			m.active = (m.active - 1 + tab(len(tabNames))) % tab(len(tabNames))
 			return m, m.onTabEnter()
 		}
 	}
@@ -107,6 +110,8 @@ func (m Model) routeToActive(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.keysView, cmd = m.keysView.Update(msg)
 	case tabWatch:
 		m.watch, cmd = m.watch.Update(msg)
+	case tabLeases:
+		m.leases, cmd = m.leases.Update(msg)
 	case tabCluster:
 		m.cluster, cmd = m.cluster.Update(msg)
 	}
@@ -120,6 +125,8 @@ func (m *Model) onTabEnter() tea.Cmd {
 		return m.cluster.Init()
 	case tabWatch:
 		return m.watch.Init()
+	case tabLeases:
+		return m.leases.Init()
 	}
 	return nil
 }
@@ -141,6 +148,7 @@ func (m *Model) propagateSize() {
 	}
 	m.keysView.setSize(m.width, bodyH)
 	m.watch.setSize(m.width, bodyH)
+	m.leases.setSize(m.width, bodyH)
 	m.cluster.setSize(m.width, bodyH)
 }
 
@@ -154,6 +162,8 @@ func (m Model) View() string {
 		body = m.keysView.View()
 	case tabWatch:
 		body = m.watch.View()
+	case tabLeases:
+		body = m.leases.View()
 	case tabCluster:
 		body = m.cluster.View()
 	}
@@ -172,6 +182,8 @@ func (m Model) activeShortcuts() []shortcut {
 		return m.keysView.shortcuts()
 	case tabWatch:
 		return m.watch.shortcuts()
+	case tabLeases:
+		return m.leases.shortcuts()
 	case tabCluster:
 		return m.cluster.shortcuts()
 	}
