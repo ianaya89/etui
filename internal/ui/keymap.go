@@ -13,11 +13,14 @@ type keyMap struct {
 	New     key.Binding
 	Edit    key.Binding
 	Delete  key.Binding
-	Watch   key.Binding
-	Filter  key.Binding
-	Prefix  key.Binding
-	Help    key.Binding
-	Quit    key.Binding
+	Watch    key.Binding
+	Filter   key.Binding
+	Prefix   key.Binding
+	Tree     key.Binding
+	Expand   key.Binding
+	Collapse key.Binding
+	Help     key.Binding
+	Quit     key.Binding
 }
 
 func defaultKeyMap() keyMap {
@@ -35,6 +38,9 @@ func defaultKeyMap() keyMap {
 		Watch:    key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "watch")),
 		Filter:   key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "fuzzy find")),
 		Prefix:   key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "scope prefix")),
+		Tree:     key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "tree/flat")),
+		Expand:   key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("→/l", "expand")),
+		Collapse: key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "collapse")),
 		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	}

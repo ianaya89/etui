@@ -13,7 +13,7 @@ func escKey() tea.KeyMsg   { return tea.KeyMsg{Type: tea.KeyEsc} }
 
 func keysWith(keys ...string) keysModel {
 	st := newStyles()
-	m := keysModel{styles: st, keys: defaultKeyMap(), editor: newEditorModel(st)}
+	m := keysModel{styles: st, keys: defaultKeyMap(), editor: newEditorModel(st), expanded: map[string]bool{}}
 	m.height = 20
 	m.items = make([]etcd.KV, len(keys))
 	for i, k := range keys {
@@ -96,6 +96,63 @@ func TestFormatValueText(t *testing.T) {
 	if !strings.Contains(out, "text") || !strings.Contains(out, "postgres.local") {
 		t.Errorf("text value format unexpected:\n%s", out)
 	}
+}
+
+func TestTreeBuildAndToggle(t *testing.T) {
+	m := keysWith(
+		"/app/config/db_host",
+		"/app/config/db_port",
+		"/app/secrets/api_key",
+		"/locks/leader",
+	)
+	m.setSize(100, 30)
+	m.treeMode = true
+	m.recompute()
+
+	// Collapsed: only top-level dirs visible (app, locks).
+	if len(m.rows) != 2 {
+		t.Fatalf("collapsed tree: want 2 top rows, got %d (%+v)", len(m.rows), rowFulls(m))
+	}
+	if !m.rows[0].isDir || m.rows[0].full != "/app" {
+		t.Fatalf("first row not /app dir: %+v", m.rows[0])
+	}
+
+	// Expand /app → its children (config dir, secrets dir) appear.
+	m.cursor = 0
+	m.toggleNode(true)
+	fulls := rowFulls(m)
+	if !contains(fulls, "/app/config") || !contains(fulls, "/app/secrets") {
+		t.Fatalf("expand /app missing children: %v", fulls)
+	}
+
+	// Leaf under a dir is not yet visible until its parent dir expands.
+	if contains(fulls, "/app/config/db_host") {
+		t.Fatalf("grandchild leaf shown before expanding /app/config: %v", fulls)
+	}
+
+	// Collapse /app → back to 2 rows.
+	m.cursor = 0
+	m.toggleNode(false)
+	if len(m.rows) != 2 {
+		t.Fatalf("collapse /app: want 2 rows, got %d", len(m.rows))
+	}
+}
+
+func rowFulls(m keysModel) []string {
+	out := make([]string, len(m.rows))
+	for i, r := range m.rows {
+		out[i] = r.full
+	}
+	return out
+}
+
+func contains(ss []string, s string) bool {
+	for _, x := range ss {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func TestFullValueViewer(t *testing.T) {

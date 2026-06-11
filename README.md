@@ -118,13 +118,18 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 |---|---|
 | `↑` / `k` | Move up |
 | `↓` / `j` | Move down |
-| `Enter` | Open value full-screen (scrollable; `Esc`/`q` to close) |
+| `Enter` | Open value full-screen (scrollable; `Esc`/`q` to close). In tree mode, expand/collapse the directory under the cursor |
+| `t` | Toggle tree / flat view |
+| `→` / `l` | Expand directory (tree mode) |
+| `←` / `h` | Collapse directory (tree mode) |
 | `/` | Fuzzy find (live filter, matched runes highlighted) |
 | `p` | Set server-side scope prefix (reloads) |
 | `r` | Refresh |
 | `n` | New key (opens editor) |
 | `e` | Edit selected key (opens editor) |
-| `d` | Delete selected key (prompts `y/n`) |
+| `d` | Delete selected key, or all keys under a directory in tree mode (prompts `y/n`) |
+
+**Tree view** (`t`) groups keys into an expandable hierarchy by splitting on `/`. Directories show a fold marker (`▸`/`▾`) and child count; expand with `→`/`l` or `Enter`, collapse with `←`/`h`. Deleting a directory node removes the whole subtree. Fuzzy find (`/`) always operates on the flat list.
 
 **Fuzzy find** (`/`) filters the loaded keys client-side as you type; `↑`/`↓` (or `Ctrl+P`/`Ctrl+N`) move the selection, `Enter` keeps the filter, `Esc` clears it. Use **scope prefix** (`p`) to control how many keys are loaded from the server in the first place — useful on large clusters.
 

@@ -25,11 +25,18 @@ const (
 	modeValue // full-screen scrollable value viewer
 )
 
-// keyRow is a key currently visible in the list, with any fuzzy-matched rune
-// positions for highlighting.
+// keyRow is a key currently visible in the list. In flat mode it carries
+// fuzzy-matched rune positions; in tree mode it carries hierarchy metadata.
 type keyRow struct {
 	kv  etcd.KV
-	pos []int
+	pos []int // fuzzy match positions (flat mode)
+
+	depth    int // tree mode: indentation level
+	isDir    bool
+	isLeaf   bool
+	expanded bool
+	full     string // dir path or key
+	childN   int
 }
 
 type keysModel struct {
@@ -47,6 +54,9 @@ type keysModel struct {
 	scope  string // server-side prefix
 	query  string // fuzzy query
 
+	treeMode bool
+	expanded map[string]bool // tree node paths currently expanded
+
 	mode    keysMode
 	input   textinput.Model
 	preview viewport.Model
@@ -55,6 +65,7 @@ type keysModel struct {
 
 	selectedKey string
 	selectedVal *etcd.KV
+	delPrefix   bool
 }
 
 // --- messages ---
@@ -77,10 +88,11 @@ func newKeysModel(ctx context.Context, c *etcd.Client, st styles, km keyMap) key
 		client:  c,
 		styles:  st,
 		keys:    km,
-		input:   in,
-		preview: viewport.New(0, 0),
-		full:    viewport.New(0, 0),
-		editor:  newEditorModel(st),
+		input:    in,
+		preview:  viewport.New(0, 0),
+		full:     viewport.New(0, 0),
+		editor:   newEditorModel(st),
+		expanded: map[string]bool{},
 	}
 	return m
 }
@@ -205,6 +217,9 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 		switch msg.String() {
 		case "y", "Y":
 			m.mode = modeBrowse
+			if m.delPrefix {
+				return m, m.deletePrefix(m.selectedKey)
+			}
 			return m, m.deleteKey(m.selectedKey)
 		default:
 			m.mode = modeBrowse
@@ -230,7 +245,24 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 	case key.Matches(msg, m.keys.Down):
 		m.moveCursor(1)
 		return m, m.loadSelectedValue()
+	case key.Matches(msg, m.keys.Tree):
+		m.treeMode = !m.treeMode
+		m.cursor, m.offset = 0, 0
+		m.recompute()
+		return m, m.loadSelectedValue()
+	case key.Matches(msg, m.keys.Expand):
+		if m.treeMode {
+			return m, m.toggleNode(true)
+		}
+	case key.Matches(msg, m.keys.Collapse):
+		if m.treeMode {
+			return m, m.toggleNode(false)
+		}
 	case key.Matches(msg, m.keys.Enter):
+		row, ok := m.currentRow()
+		if ok && m.treeMode && row.isDir && !row.isLeaf {
+			return m, m.toggleNode(!row.expanded)
+		}
 		if m.selectedVal != nil {
 			m.mode = modeValue
 			m.full.SetContent(m.styles.formatValue(m.selectedVal, m.full.Width))
@@ -264,8 +296,13 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 			return m, m.editor.focusCmd()
 		}
 	case key.Matches(msg, m.keys.Delete):
-		if len(m.rows) > 0 {
-			m.selectedKey = m.rows[m.cursor].kv.Key
+		if row, ok := m.currentRow(); ok {
+			m.delPrefix = m.treeMode && row.isDir && !row.isLeaf
+			if m.delPrefix {
+				m.selectedKey = row.full
+			} else {
+				m.selectedKey = row.kv.Key
+			}
 			m.mode = modeConfirmDel
 		}
 	}
@@ -273,8 +310,12 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 }
 
 // recompute rebuilds the visible rows from items + query and clamps the cursor.
+// Tree mode wins when active and no fuzzy query is set; fuzzy always falls back
+// to a flat list (a ranked tree makes no sense).
 func (m *keysModel) recompute() {
-	if m.query == "" {
+	if m.treeMode && m.query == "" {
+		m.rows = flattenTree(buildTree(m.items), m.expanded)
+	} else if m.query == "" {
 		m.rows = make([]keyRow, len(m.items))
 		for i, kv := range m.items {
 			m.rows[i] = keyRow{kv: kv}
@@ -343,11 +384,35 @@ func (m keysModel) loadKeys(scope string) tea.Cmd {
 	}
 }
 
-func (m keysModel) loadSelectedValue() tea.Cmd {
+func (m keysModel) currentRow() (keyRow, bool) {
 	if len(m.rows) == 0 || m.cursor >= len(m.rows) {
+		return keyRow{}, false
+	}
+	return m.rows[m.cursor], true
+}
+
+// toggleNode expands or collapses the directory under the cursor (tree mode).
+func (m *keysModel) toggleNode(expand bool) tea.Cmd {
+	row, ok := m.currentRow()
+	if !ok || !row.isDir {
+		return nil
+	}
+	if expand {
+		m.expanded[row.full] = true
+	} else {
+		delete(m.expanded, row.full)
+	}
+	m.recompute()
+	return m.loadSelectedValue()
+}
+
+func (m keysModel) loadSelectedValue() tea.Cmd {
+	row, ok := m.currentRow()
+	// In tree mode, directory-only nodes have no value to fetch.
+	if !ok || (m.treeMode && !row.isLeaf) {
 		return func() tea.Msg { return valueLoadedMsg{kv: nil} }
 	}
-	k := m.rows[m.cursor].kv.Key
+	k := row.kv.Key
 	return func() tea.Msg {
 		kv, err := m.client.Get(m.ctx, k)
 		if err != nil {
@@ -373,6 +438,16 @@ func (m keysModel) deleteKey(k string) tea.Cmd {
 			return wrapErr("delete", err)
 		}
 		return opDoneMsg{status: fmt.Sprintf("deleted %d key(s): %s", n, k), reload: true}
+	}
+}
+
+func (m keysModel) deletePrefix(p string) tea.Cmd {
+	return func() tea.Msg {
+		n, err := m.client.DeletePrefix(m.ctx, p)
+		if err != nil {
+			return wrapErr("delete prefix", err)
+		}
+		return opDoneMsg{status: fmt.Sprintf("deleted %d key(s) under %s", n, p), reload: true}
 	}
 }
 
@@ -403,8 +478,11 @@ func (m keysModel) View() string {
 
 	switch m.mode {
 	case modeConfirmDel:
-		return lipgloss.JoinVertical(lipgloss.Left, row,
-			m.styles.warn.Render(fmt.Sprintf(" delete %q ? (y/n)", m.selectedKey)))
+		prompt := fmt.Sprintf(" delete %q ? (y/n)", m.selectedKey)
+		if m.delPrefix {
+			prompt = fmt.Sprintf(" delete ALL keys under %q ? (y/n)", m.selectedKey)
+		}
+		return lipgloss.JoinVertical(lipgloss.Left, row, m.styles.warn.Render(prompt))
 	case modeFilter, modePrefix:
 		return lipgloss.JoinVertical(lipgloss.Left, row,
 			m.styles.statusBar.Width(m.width).Render(m.input.View()))
@@ -414,7 +492,11 @@ func (m keysModel) View() string {
 
 func (m keysModel) renderList(w int) string {
 	var b strings.Builder
-	header := fmt.Sprintf("Keys %d/%d  scope=%q", len(m.rows), len(m.items), m.scope)
+	view := "flat"
+	if m.treeMode && m.query == "" {
+		view = "tree"
+	}
+	header := fmt.Sprintf("Keys %d/%d [%s] scope=%q", len(m.rows), len(m.items), view, m.scope)
 	if m.query != "" {
 		header += "  /" + m.query
 	}
@@ -443,9 +525,12 @@ func (m keysModel) renderList(w int) string {
 	return m.styles.paneActive.Width(w).Height(m.height - 2).Render(b.String())
 }
 
-// renderRow draws a key with fuzzy-matched runes highlighted (unless selected,
-// where the row already has a high-contrast background).
+// renderRow draws a key. Tree mode shows indentation + fold markers; flat mode
+// highlights fuzzy-matched runes (unless selected, which already inverts).
 func (m keysModel) renderRow(r keyRow, w int, selected bool) string {
+	if m.treeMode {
+		return m.renderTreeRow(r, w, selected)
+	}
 	key := truncate(r.kv.Key, w)
 	if selected || len(r.pos) == 0 {
 		if selected {
@@ -468,6 +553,33 @@ func (m keysModel) renderRow(r keyRow, w int, selected bool) string {
 	return b.String()
 }
 
+func (m keysModel) renderTreeRow(r keyRow, w int, selected bool) string {
+	indent := strings.Repeat("  ", r.depth)
+	marker := "  "
+	if r.isDir {
+		if r.expanded {
+			marker = "▾ "
+		} else {
+			marker = "▸ "
+		}
+	}
+	name := r.full[strings.LastIndexByte(r.full, '/')+1:]
+	suffix := ""
+	if r.isDir {
+		name += "/"
+		suffix = fmt.Sprintf(" (%d)", r.childN)
+	}
+	line := truncate(indent+marker+name+suffix, w)
+	if selected {
+		return line
+	}
+	prefix := m.styles.dim.Render(indent + marker)
+	if r.isDir {
+		return prefix + m.styles.label.Render(name) + m.styles.dim.Render(suffix)
+	}
+	return prefix + m.styles.listItem.Render(name)
+}
+
 func (m keysModel) shortcuts() []shortcut {
 	switch m.mode {
 	case modeFilter:
@@ -481,9 +593,15 @@ func (m keysModel) shortcuts() []shortcut {
 	case modeEdit:
 		return []shortcut{{"tab", "field"}, {"ctrl+s", "save"}, {"esc", "cancel"}}
 	default:
+		if m.treeMode && m.query == "" {
+			return []shortcut{
+				{"↑↓", "move"}, {"←→", "fold"}, {"enter", "open"}, {"t", "flat"},
+				{"/", "find"}, {"n", "new"}, {"e", "edit"}, {"d", "del"},
+			}
+		}
 		return []shortcut{
-			{"↑↓", "move"}, {"enter", "view"}, {"/", "find"}, {"p", "scope"},
-			{"n", "new"}, {"e", "edit"}, {"d", "del"}, {"r", "refresh"},
+			{"↑↓", "move"}, {"enter", "view"}, {"t", "tree"}, {"/", "find"},
+			{"p", "scope"}, {"n", "new"}, {"e", "edit"}, {"d", "del"},
 		}
 	}
 }
