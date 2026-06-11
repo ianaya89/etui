@@ -1,0 +1,159 @@
+# etui
+
+A terminal UI for browsing and managing etcd clusters, built with [Bubble Tea](https://github.com/charmbracelet/bubbletea).
+
+Three tabs cover the most common day-to-day tasks: browsing and editing keys, watching live events on a prefix, and inspecting cluster membership.
+
+---
+
+## Requirements
+
+- Go 1.26+
+- A reachable etcd v3 cluster
+
+## Install / Build
+
+```sh
+git clone https://github.com/ianaya89/etcdtl-tui
+cd etcdtl-tui
+go build -o bin/etui .
+```
+
+## Usage
+
+```sh
+# Connect to localhost (default)
+./bin/etui
+
+# Custom endpoints
+./bin/etui -endpoints 10.0.0.1:2379,10.0.0.2:2379
+
+# With mTLS
+./bin/etui \
+  -endpoints https://etcd.example.com:2379 \
+  -cacert /etc/ssl/etcd/ca.crt \
+  -cert   /etc/ssl/etcd/client.crt \
+  -key    /etc/ssl/etcd/client.key
+
+# With authentication
+./bin/etui -user admin:s3cr3t
+
+# From a config file
+./bin/etui -config ./etcd.yaml
+```
+
+## Configuration
+
+Configuration is resolved in this order (later sources win):
+
+1. Built-in defaults (`127.0.0.1:2379`, dial-timeout `5s`)
+2. YAML config file (path from `-config` flag or `ETCDTL_CONFIG` env var)
+3. Environment variables
+4. CLI flags
+
+### CLI Flags
+
+| Flag | Description |
+|---|---|
+| `-endpoints` | Comma-separated list of etcd endpoints |
+| `-config` | Path to YAML config file |
+| `-dial-timeout` | Connection dial timeout (e.g. `5s`) |
+| `-user` | Username, or `user:password` |
+| `-password` | Password |
+| `-cacert` | CA certificate file |
+| `-cert` | Client certificate file |
+| `-key` | Client private key file |
+| `-insecure-skip-tls-verify` | Skip TLS certificate verification |
+
+### Environment Variables
+
+Compatible with `etcdctl` environment variables.
+
+| Variable | Description |
+|---|---|
+| `ETCDTL_CONFIG` | Path to YAML config file |
+| `ETCDCTL_ENDPOINTS` | Comma-separated endpoints |
+| `ETCDCTL_DIAL_TIMEOUT` | Dial timeout (e.g. `5s`) |
+| `ETCDCTL_USER` | Username or `user:password` |
+| `ETCDCTL_PASSWORD` | Password |
+| `ETCDCTL_CACERT` | CA certificate file |
+| `ETCDCTL_CERT` | Client certificate file |
+| `ETCDCTL_KEY` | Client private key file |
+| `ETCDCTL_INSECURE_SKIP_TLS_VERIFY` | `true` or `1` to skip TLS verification |
+
+### YAML Config File
+
+```yaml
+endpoints:
+  - 10.0.0.1:2379
+  - 10.0.0.2:2379
+dial_timeout: "5s"
+username: admin
+password: s3cr3t
+cacert: /etc/ssl/etcd/ca.crt
+cert: /etc/ssl/etcd/client.crt
+key: /etc/ssl/etcd/client.key
+insecure_skip_verify: false
+```
+
+---
+
+## Keybindings
+
+A persistent shortcut bar at the bottom always shows the keys available in the current view and mode, so the available actions are discoverable without a separate help screen. Transient status and error messages appear on the right side of that bar.
+
+### Global
+
+| Key | Action |
+|---|---|
+| `Tab` | Next tab |
+| `Shift+Tab` | Previous tab |
+| `q` / `Ctrl+C` | Quit |
+
+### Keys Tab
+
+Browse keys with fuzzy search. The left pane lists keys; the right pane shows key metadata (create/mod/version revisions, lease, byte size, line count, detected type) and the value. Values are auto-detected: JSON is pretty-printed and syntax-colored, binary is shown as a hex dump, everything else as plain text.
+
+| Key | Action |
+|---|---|
+| `↑` / `k` | Move up |
+| `↓` / `j` | Move down |
+| `Enter` | Open value full-screen (scrollable; `Esc`/`q` to close) |
+| `/` | Fuzzy find (live filter, matched runes highlighted) |
+| `p` | Set server-side scope prefix (reloads) |
+| `r` | Refresh |
+| `n` | New key (opens editor) |
+| `e` | Edit selected key (opens editor) |
+| `d` | Delete selected key (prompts `y/n`) |
+
+**Fuzzy find** (`/`) filters the loaded keys client-side as you type; `↑`/`↓` (or `Ctrl+P`/`Ctrl+N`) move the selection, `Enter` keeps the filter, `Esc` clears it. Use **scope prefix** (`p`) to control how many keys are loaded from the server in the first place — useful on large clusters.
+
+**Editor**: `Tab` switches between the key field and the value area. `Ctrl+S` saves. `Esc` cancels.
+
+### Watch Tab
+
+Stream live PUT/DELETE events on a prefix. Each event shows a sequence number, revision, event type, key, and (for PUT events) a truncated value. The log is capped at 1000 events.
+
+| Key | Action |
+|---|---|
+| `w` | Start / stop watch |
+| `/` | Set prefix |
+| `c` | Clear event log |
+
+### Cluster Tab
+
+Lists all cluster members with health status (`●`), leader marker (`★`), ID, client and peer URLs, version, and database size.
+
+| Key | Action |
+|---|---|
+| `r` | Refresh |
+
+---
+
+## Development
+
+```sh
+go test ./...
+```
+
+The test suite includes smoke tests, CRUD round-trip tests, and a watch bridge test, all of which run against a live etcd instance. A local etcd must be reachable at `127.0.0.1:2379` before running tests. The endpoint can be overridden with the `ETCD_TEST_ENDPOINT` environment variable.

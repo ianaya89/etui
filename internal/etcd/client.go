@@ -1,0 +1,256 @@
+package etcd
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"os"
+	"sort"
+
+	"github.com/ianaya89/etcdtl-tui/internal/config"
+	"go.etcd.io/etcd/api/v3/mvccpb"
+	clientv3 "go.etcd.io/etcd/client/v3"
+)
+
+// Client wraps clientv3 with the operations the TUI needs.
+type Client struct {
+	c   *clientv3.Client
+	cfg config.Config
+}
+
+// KV is a single key/value with its mod metadata.
+type KV struct {
+	Key            string
+	Value          []byte
+	CreateRevision int64
+	ModRevision    int64
+	Version        int64
+	Lease          int64
+}
+
+// Member describes a cluster member plus its endpoint health.
+type Member struct {
+	ID         uint64
+	Name       string
+	PeerURLs   []string
+	ClientURLs []string
+	IsLeader   bool
+	Healthy    bool
+	DBSize     int64
+	DBSizeUsed int64
+	Version    string
+	Error      string
+}
+
+// EventType mirrors the kind of change a watch reports.
+type EventType string
+
+const (
+	EventPut    EventType = "PUT"
+	EventDelete EventType = "DELETE"
+)
+
+// WatchEvent is a single change delivered by a watch.
+type WatchEvent struct {
+	Type     EventType
+	Key      string
+	Value    []byte
+	Revision int64
+}
+
+// New dials etcd using the resolved config.
+func New(ctx context.Context, cfg config.Config) (*Client, error) {
+	cc := clientv3.Config{
+		Endpoints:   cfg.Endpoints,
+		DialTimeout: cfg.DialTimeout,
+		Username:    cfg.Username,
+		Password:    cfg.Password,
+		Context:     ctx,
+	}
+	if cfg.TLSEnabled() {
+		tlsCfg, err := buildTLS(cfg)
+		if err != nil {
+			return nil, err
+		}
+		cc.TLS = tlsCfg
+	}
+	c, err := clientv3.New(cc)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{c: c, cfg: cfg}, nil
+}
+
+func buildTLS(cfg config.Config) (*tls.Config, error) {
+	t := &tls.Config{InsecureSkipVerify: cfg.InsecureTLS}
+	if cfg.Cert != "" && cfg.Key != "" {
+		pair, err := tls.LoadX509KeyPair(cfg.Cert, cfg.Key)
+		if err != nil {
+			return nil, fmt.Errorf("load client cert: %w", err)
+		}
+		t.Certificates = []tls.Certificate{pair}
+	}
+	if cfg.CACert != "" {
+		ca, err := os.ReadFile(cfg.CACert)
+		if err != nil {
+			return nil, fmt.Errorf("read cacert: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(ca) {
+			return nil, fmt.Errorf("cacert %s: no valid certificates", cfg.CACert)
+		}
+		t.RootCAs = pool
+	}
+	return t, nil
+}
+
+func (c *Client) Close() error { return c.c.Close() }
+
+func (c *Client) Endpoints() []string { return c.cfg.Endpoints }
+
+// List returns keys under prefix (keys-only when valuesNeeded is false), sorted ascending.
+func (c *Client) List(ctx context.Context, prefix string, withValues bool) ([]KV, error) {
+	opts := []clientv3.OpOption{
+		clientv3.WithPrefix(),
+		clientv3.WithSort(clientv3.SortByKey, clientv3.SortAscend),
+	}
+	if !withValues {
+		opts = append(opts, clientv3.WithKeysOnly())
+	}
+	resp, err := c.c.Get(ctx, prefix, opts...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KV, 0, len(resp.Kvs))
+	for _, kv := range resp.Kvs {
+		out = append(out, toKV(kv))
+	}
+	return out, nil
+}
+
+// Get fetches a single key with its value.
+func (c *Client) Get(ctx context.Context, key string) (*KV, error) {
+	resp, err := c.c.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Kvs) == 0 {
+		return nil, nil
+	}
+	kv := toKV(resp.Kvs[0])
+	return &kv, nil
+}
+
+// Put writes a value.
+func (c *Client) Put(ctx context.Context, key, value string) error {
+	_, err := c.c.Put(ctx, key, value)
+	return err
+}
+
+// Delete removes a single key, returning how many keys were deleted.
+func (c *Client) Delete(ctx context.Context, key string) (int64, error) {
+	resp, err := c.c.Delete(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	return resp.Deleted, nil
+}
+
+// DeletePrefix removes every key under prefix.
+func (c *Client) DeletePrefix(ctx context.Context, prefix string) (int64, error) {
+	resp, err := c.c.Delete(ctx, prefix, clientv3.WithPrefix())
+	if err != nil {
+		return 0, err
+	}
+	return resp.Deleted, nil
+}
+
+// Watch streams changes for prefix until ctx is cancelled. Events arrive on the
+// returned channel; it closes when the watch ends.
+func (c *Client) Watch(ctx context.Context, prefix string) <-chan WatchEvent {
+	out := make(chan WatchEvent)
+	wch := c.c.Watch(ctx, prefix, clientv3.WithPrefix(), clientv3.WithPrevKV())
+	go func() {
+		defer close(out)
+		for resp := range wch {
+			if resp.Canceled {
+				return
+			}
+			for _, ev := range resp.Events {
+				we := WatchEvent{
+					Key:      string(ev.Kv.Key),
+					Value:    ev.Kv.Value,
+					Revision: ev.Kv.ModRevision,
+				}
+				switch ev.Type {
+				case clientv3.EventTypePut:
+					we.Type = EventPut
+				case clientv3.EventTypeDelete:
+					we.Type = EventDelete
+				}
+				select {
+				case out <- we:
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return out
+}
+
+// Members lists cluster members and probes per-endpoint status/health.
+func (c *Client) Members(ctx context.Context) ([]Member, error) {
+	ml, err := c.c.MemberList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	members := make([]Member, 0, len(ml.Members))
+	byID := map[uint64]*Member{}
+	for _, m := range ml.Members {
+		mem := Member{
+			ID:         m.ID,
+			Name:       m.Name,
+			PeerURLs:   m.PeerURLs,
+			ClientURLs: m.ClientURLs,
+		}
+		members = append(members, mem)
+		byID[m.ID] = &members[len(members)-1]
+	}
+
+	// Probe each member's first client URL for status + leader + db size.
+	for i := range members {
+		m := &members[i]
+		if len(m.ClientURLs) == 0 {
+			m.Error = "no client URL"
+			continue
+		}
+		st, err := c.c.Status(ctx, m.ClientURLs[0])
+		if err != nil {
+			m.Error = err.Error()
+			continue
+		}
+		m.Healthy = true
+		m.Version = st.Version
+		m.DBSize = st.DbSize
+		m.DBSizeUsed = st.DbSizeInUse
+		if lead, ok := byID[st.Leader]; ok {
+			lead.IsLeader = true
+		}
+	}
+
+	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
+	return members, nil
+}
+
+func toKV(kv *mvccpb.KeyValue) KV {
+	return KV{
+		Key:            string(kv.Key),
+		Value:          kv.Value,
+		CreateRevision: kv.CreateRevision,
+		ModRevision:    kv.ModRevision,
+		Version:        kv.Version,
+		Lease:          kv.Lease,
+	}
+}
