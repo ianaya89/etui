@@ -15,6 +15,7 @@ type editorModel struct {
 	focus  int // 0 = key, 1 = value
 	title  string
 	isNew  bool
+	rev    int64 // mod revision the value was loaded at (0 = new/absent)
 
 	width, height int
 }
@@ -38,6 +39,7 @@ func (e *editorModel) setSize(w, h int) {
 func (e *editorModel) openNew(prefix string) {
 	e.isNew = true
 	e.title = "New key"
+	e.rev = 0
 	e.keyIn.SetValue(prefix)
 	e.keyIn.CursorEnd()
 	e.valIn.SetValue("")
@@ -46,9 +48,10 @@ func (e *editorModel) openNew(prefix string) {
 	e.valIn.Blur()
 }
 
-func (e *editorModel) openEdit(key, val string) {
+func (e *editorModel) openEdit(key, val string, rev int64) {
 	e.isNew = false
 	e.title = "Edit key"
+	e.rev = rev
 	e.keyIn.SetValue(key)
 	e.valIn.SetValue(val)
 	e.focus = 1 // jump straight to value; key is usually fixed
@@ -58,6 +61,7 @@ func (e *editorModel) openEdit(key, val string) {
 
 func (e editorModel) key() string   { return e.keyIn.Value() }
 func (e editorModel) value() string { return e.valIn.Value() }
+func (e editorModel) modRev() int64 { return e.rev }
 
 // setValue replaces the value-area contents (used after an external $EDITOR session).
 func (e *editorModel) setValue(v string) { e.valIn.SetValue(v) }
@@ -101,7 +105,7 @@ func (e editorModel) View() string {
 		e.styles.label.Render("Value"),
 		valBox.Width(e.width-4).Render(e.valIn.View()),
 		"",
-		e.styles.dim.Render("tab: switch field · ctrl+e: $EDITOR · ctrl+s: save · esc: cancel"),
+		e.styles.dim.Render("tab: field · ctrl+e: $EDITOR · ctrl+s: save · ctrl+g: guarded save · esc: cancel"),
 	)
 	return body
 }

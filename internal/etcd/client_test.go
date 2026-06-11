@@ -157,6 +157,50 @@ func TestExportImportRoundTrip(t *testing.T) {
 	c.DeletePrefix(ctx, "/_io/")
 }
 
+func TestCompareSwap(t *testing.T) {
+	c, ctx := testClient(t)
+	const k = "/_cas/k"
+	c.DeletePrefix(ctx, "/_cas/")
+	t.Cleanup(func() { c.DeletePrefix(ctx, "/_cas/") })
+
+	// Create-if-absent: rev 0 against a missing key commits.
+	res, err := c.CompareSwap(ctx, k, "v1", 0)
+	if err != nil || !res.Committed {
+		t.Fatalf("create CAS: committed=%v err=%v", res.Committed, err)
+	}
+
+	// Create-if-absent again must conflict (key now exists).
+	res, err = c.CompareSwap(ctx, k, "v2", 0)
+	if err != nil {
+		t.Fatalf("create-again CAS err: %v", err)
+	}
+	if res.Committed || !res.Exists || res.CurrentRev == 0 {
+		t.Fatalf("expected create conflict, got %+v", res)
+	}
+	rev := res.CurrentRev
+
+	// Guarded update with the correct rev commits.
+	res, err = c.CompareSwap(ctx, k, "v2", rev)
+	if err != nil || !res.Committed {
+		t.Fatalf("update CAS: committed=%v err=%v", res.Committed, err)
+	}
+	if got, _ := c.Get(ctx, k); got == nil || string(got.Value) != "v2" {
+		t.Fatalf("value not updated: %v", got)
+	}
+
+	// Guarded update with a now-stale rev must conflict.
+	res, err = c.CompareSwap(ctx, k, "v3", rev)
+	if err != nil {
+		t.Fatalf("stale CAS err: %v", err)
+	}
+	if res.Committed {
+		t.Fatalf("stale CAS should not commit: %+v", res)
+	}
+	if got, _ := c.Get(ctx, k); got == nil || string(got.Value) != "v2" {
+		t.Errorf("value changed despite conflict: %v", got)
+	}
+}
+
 func TestMaintenance(t *testing.T) {
 	c, ctx := testClient(t)
 

@@ -151,6 +151,37 @@ func (c *Client) Put(ctx context.Context, key, value string) error {
 	return err
 }
 
+// CASResult reports the outcome of a compare-and-swap.
+type CASResult struct {
+	Committed  bool
+	CurrentRev int64 // mod revision currently in etcd (when the swap was rejected)
+	Exists     bool  // whether the key currently exists (when rejected)
+}
+
+// CompareSwap writes value to key only if the key's current mod revision equals
+// expectedRev — the optimistic-concurrency guard. expectedRev == 0 means
+// "create only if absent". On rejection it returns the key's current state so
+// the caller can report the conflict.
+func (c *Client) CompareSwap(ctx context.Context, key, value string, expectedRev int64) (CASResult, error) {
+	cmp := clientv3.Compare(clientv3.ModRevision(key), "=", expectedRev)
+	resp, err := c.c.Txn(ctx).
+		If(cmp).
+		Then(clientv3.OpPut(key, value)).
+		Else(clientv3.OpGet(key)).
+		Commit()
+	if err != nil {
+		return CASResult{}, err
+	}
+	res := CASResult{Committed: resp.Succeeded}
+	if !resp.Succeeded && len(resp.Responses) > 0 {
+		if rng := resp.Responses[0].GetResponseRange(); rng != nil && len(rng.Kvs) > 0 {
+			res.Exists = true
+			res.CurrentRev = rng.Kvs[0].ModRevision
+		}
+	}
+	return res, nil
+}
+
 // Delete removes a single key, returning how many keys were deleted.
 func (c *Client) Delete(ctx context.Context, key string) (int64, error) {
 	resp, err := c.c.Delete(ctx, key)

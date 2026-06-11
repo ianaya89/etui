@@ -235,6 +235,14 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 			m.mode = modeBrowse
 			return m, m.putKey(k, v)
 		}
+		if msg.Type == tea.KeyCtrlG {
+			k, v := m.editor.key(), m.editor.value()
+			if k == "" {
+				return m, func() tea.Msg { return statusMsg("key required") }
+			}
+			m.mode = modeBrowse
+			return m, m.casKey(k, v, m.editor.modRev())
+		}
 		if msg.Type == tea.KeyCtrlE {
 			return m, openExternalEditor(m.editor.value())
 		}
@@ -335,7 +343,7 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 	case key.Matches(msg, m.keys.Edit):
 		if m.selectedVal != nil {
 			m.mode = modeEdit
-			m.editor.openEdit(m.selectedVal.Key, string(m.selectedVal.Value))
+			m.editor.openEdit(m.selectedVal.Key, string(m.selectedVal.Value), m.selectedVal.ModRevision)
 			return m, m.editor.focusCmd()
 		}
 	case key.Matches(msg, m.keys.Export):
@@ -682,6 +690,25 @@ func (m keysModel) putKey(k, v string) tea.Cmd {
 	}
 }
 
+// casKey performs a guarded (compare-and-swap) write: it commits only if the
+// key's mod revision still equals what the editor loaded, surfacing a conflict
+// if another client wrote in the meantime.
+func (m keysModel) casKey(k, v string, rev int64) tea.Cmd {
+	return func() tea.Msg {
+		res, err := m.client.CompareSwap(m.ctx, k, v, rev)
+		if err != nil {
+			return wrapErr("guarded save", err)
+		}
+		if res.Committed {
+			return opDoneMsg{status: fmt.Sprintf("saved %s (guarded, was rev %d)", k, rev), reload: true}
+		}
+		if rev == 0 && res.Exists {
+			return statusMsg(fmt.Sprintf("conflict: %s already exists (rev %d) — reload (r) to edit", k, res.CurrentRev))
+		}
+		return statusMsg(fmt.Sprintf("conflict: %s changed to rev %d — reload (r) and retry", k, res.CurrentRev))
+	}
+}
+
 func (m keysModel) deleteKey(k string) tea.Cmd {
 	return func() tea.Msg {
 		n, err := m.client.Delete(m.ctx, k)
@@ -886,7 +913,7 @@ func (m keysModel) shortcuts() []shortcut {
 	case modeImport:
 		return []shortcut{{"type", "path"}, {"enter", "import"}, {"esc", "cancel"}}
 	case modeEdit:
-		return []shortcut{{"tab", "field"}, {"ctrl+s", "save"}, {"esc", "cancel"}}
+		return []shortcut{{"tab", "field"}, {"ctrl+s", "save"}, {"ctrl+g", "guarded"}, {"ctrl+e", "$EDITOR"}, {"esc", "cancel"}}
 	default:
 		if m.treeMode && m.query == "" {
 			return []shortcut{

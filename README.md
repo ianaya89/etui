@@ -141,7 +141,7 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 
 **Full-screen value viewer** (`Enter`): scroll with `↑`/`↓`/PgUp/PgDn. Press `/` to search within the value — type a query (case-insensitive, matches highlighted), `Enter` to lock it in, then `n`/`N` to jump to the next/previous match. `Esc` clears the search; `Esc`/`q` again closes the viewer.
 
-**Editor**: `Tab` switches between the key field and the value area. `Ctrl+E` opens the value in `$EDITOR` (falls back to `vi`) for editing large or structured values, reading the result back on save. `Ctrl+S` saves to etcd. `Esc` cancels.
+**Editor**: `Tab` switches between the key field and the value area. `Ctrl+E` opens the value in `$EDITOR` (falls back to `vi`) for editing large or structured values, reading the result back on save. `Ctrl+S` saves to etcd. `Ctrl+G` does a **guarded save** (compare-and-swap): the write is committed in an etcd transaction only if the key's mod revision is unchanged since it was loaded — for a new key, only if it does not already exist. On a conflict (another client wrote in the meantime) the save is rejected and the current revision is reported, so you can reload (`r`) and retry without clobbering the other change. `Esc` cancels.
 
 ### Watch Tab
 
