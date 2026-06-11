@@ -63,6 +63,13 @@ func TestSmokeAgainstLiveEtcd(t *testing.T) {
 	}
 	defer client.Close()
 
+	// Seed a key the view must show (don't assume pre-existing data).
+	const seedKey = "/app/config/db_host"
+	if err := client.Put(ctx, seedKey, "postgres.local"); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	defer client.Delete(ctx, seedKey)
+
 	m := New(ctx, client)
 	mm, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	m = mm.(Model)
@@ -71,7 +78,7 @@ func TestSmokeAgainstLiveEtcd(t *testing.T) {
 	m = drive(t, m, m.Init())
 
 	view := m.View()
-	if !strings.Contains(view, "/app/config/db_host") {
+	if !strings.Contains(view, seedKey) {
 		t.Errorf("keys view missing seeded key. view:\n%s", view)
 	}
 
