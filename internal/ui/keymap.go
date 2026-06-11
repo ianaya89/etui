@@ -19,6 +19,8 @@ type keyMap struct {
 	Tree     key.Binding
 	Expand   key.Binding
 	Collapse key.Binding
+	YankVal  key.Binding
+	YankKey  key.Binding
 	Help     key.Binding
 	Quit     key.Binding
 }
@@ -41,6 +43,8 @@ func defaultKeyMap() keyMap {
 		Tree:     key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "tree/flat")),
 		Expand:   key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("→/l", "expand")),
 		Collapse: key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "collapse")),
+		YankVal:  key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy value")),
+		YankKey:  key.NewBinding(key.WithKeys("Y"), key.WithHelp("Y", "copy key")),
 		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	}

@@ -1,0 +1,63 @@
+package etcd
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/ianaya89/etcdtl-tui/internal/config"
+)
+
+func testClient(t *testing.T) (*Client, context.Context) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	t.Cleanup(cancel)
+	cfg, err := config.Load([]string{"-endpoints", "127.0.0.1:2379", "-dial-timeout", "3s"})
+	if err != nil {
+		t.Fatalf("config: %v", err)
+	}
+	c, err := New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { c.Close() })
+	return c, ctx
+}
+
+func TestMaintenance(t *testing.T) {
+	c, ctx := testClient(t)
+
+	if _, err := c.Alarms(ctx); err != nil {
+		t.Errorf("alarms: %v", err)
+	}
+
+	n, err := c.Defragment(ctx)
+	if err != nil {
+		t.Errorf("defrag: %v", err)
+	}
+	if n < 1 {
+		t.Errorf("defrag: expected ≥1 member, got %d", n)
+	}
+
+	rev, err := c.Compact(ctx)
+	if err != nil {
+		t.Errorf("compact: %v", err)
+	}
+	if rev < 1 {
+		t.Errorf("compact: bad revision %d", rev)
+	}
+
+	path := filepath.Join(t.TempDir(), "snap.db")
+	size, err := c.SnapshotSave(ctx, path)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if size < 1 {
+		t.Errorf("snapshot: empty (%d bytes)", size)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Size() != size {
+		t.Errorf("snapshot file mismatch: stat=%v reported=%d", err, size)
+	}
+}

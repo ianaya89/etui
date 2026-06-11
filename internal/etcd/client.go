@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 
@@ -242,6 +243,82 @@ func (c *Client) Members(ctx context.Context) ([]Member, error) {
 
 	sort.Slice(members, func(i, j int) bool { return members[i].Name < members[j].Name })
 	return members, nil
+}
+
+// Alarm is a single active cluster alarm (e.g. NOSPACE, CORRUPT).
+type Alarm struct {
+	MemberID uint64
+	Type     string
+}
+
+// Alarms returns the active alarms across the cluster.
+func (c *Client) Alarms(ctx context.Context) ([]Alarm, error) {
+	resp, err := c.c.AlarmList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Alarm, 0, len(resp.Alarms))
+	for _, a := range resp.Alarms {
+		out = append(out, Alarm{MemberID: a.MemberID, Type: a.Alarm.String()})
+	}
+	return out, nil
+}
+
+// Defragment reclaims storage fragmentation on every member with a client URL.
+// Returns the number of members successfully defragmented.
+func (c *Client) Defragment(ctx context.Context) (int, error) {
+	ml, err := c.c.MemberList(ctx)
+	if err != nil {
+		return 0, err
+	}
+	done := 0
+	var firstErr error
+	for _, m := range ml.Members {
+		if len(m.ClientURLs) == 0 {
+			continue
+		}
+		if _, err := c.c.Defragment(ctx, m.ClientURLs[0]); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		done++
+	}
+	return done, firstErr
+}
+
+// Compact discards history up to the current revision, freeing space. The
+// returned revision is the one compacted to.
+func (c *Client) Compact(ctx context.Context) (int64, error) {
+	resp, err := c.c.Get(ctx, "compact-probe", clientv3.WithCountOnly())
+	if err != nil {
+		return 0, err
+	}
+	rev := resp.Header.Revision
+	if _, err := c.c.Compact(ctx, rev, clientv3.WithCompactPhysical()); err != nil {
+		return 0, err
+	}
+	return rev, nil
+}
+
+// SnapshotSave streams a backup of the keyspace to path.
+func (c *Client) SnapshotSave(ctx context.Context, path string) (int64, error) {
+	rc, err := c.c.Snapshot(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer rc.Close()
+	f, err := os.Create(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	n, err := io.Copy(f, rc)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func toKV(kv *mvccpb.KeyValue) KV {

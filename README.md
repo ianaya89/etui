@@ -128,6 +128,8 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 | `n` | New key (opens editor) |
 | `e` | Edit selected key (opens editor) |
 | `d` | Delete selected key, or all keys under a directory in tree mode (prompts `y/n`) |
+| `y` | Copy the selected value to the clipboard |
+| `Y` | Copy the selected key to the clipboard |
 
 **Tree view** (`t`) groups keys into an expandable hierarchy by splitting on `/`. Directories show a fold marker (`▸`/`▾`) and child count; expand with `→`/`l` or `Enter`, collapse with `←`/`h`. Deleting a directory node removes the whole subtree. Fuzzy find (`/`) always operates on the flat list.
 
@@ -147,11 +149,16 @@ Stream live PUT/DELETE events on a prefix. Each event shows a sequence number, r
 
 ### Cluster Tab
 
-Lists all cluster members with health status (`●`), leader marker (`★`), ID, client and peer URLs, version, and database size.
+Lists all cluster members with health status (`●`), leader marker (`★`), ID, client and peer URLs, version, and database size. Active alarms (e.g. `NOSPACE`, `CORRUPT`) are shown at the top, or "no active alarms".
 
 | Key | Action |
 |---|---|
 | `r` | Refresh |
+| `f` | Defragment all members (prompts `y/n`) |
+| `c` | Compact history to the current revision (prompts `y/n`) |
+| `s` | Save a snapshot to a file (prompts for path) |
+
+**Maintenance**: `f` defragments every member's backend (safe but blocking); `c` compacts the keyspace history to the current revision to reclaim space (irreversible); `s` streams a full snapshot to the given path (default `etcd-snapshot.db`).
 
 ---
 
@@ -161,4 +168,6 @@ Lists all cluster members with health status (`●`), leader marker (`★`), ID,
 go test ./...
 ```
 
-The test suite includes smoke tests, CRUD round-trip tests, and a watch bridge test, all of which run against a live etcd instance. A local etcd must be reachable at `127.0.0.1:2379` before running tests. The endpoint can be overridden with the `ETCD_TEST_ENDPOINT` environment variable.
+The test suite includes smoke tests, CRUD round-trip tests, a watch bridge/UI-flow test, fuzzy and value-formatting unit tests, tree build/toggle tests, and a maintenance test. Most run against a live etcd instance reachable at `127.0.0.1:2379` (override with `ETCD_TEST_ENDPOINT`).
+
+> **Warning:** `TestMaintenance` defragments, compacts, and snapshots the target cluster. Run the suite only against a disposable local etcd, never production.

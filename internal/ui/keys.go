@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
@@ -295,6 +296,14 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 			m.editor.openEdit(m.selectedVal.Key, string(m.selectedVal.Value))
 			return m, m.editor.focusCmd()
 		}
+	case key.Matches(msg, m.keys.YankVal):
+		if m.selectedVal != nil {
+			return m, yank("value", string(m.selectedVal.Value))
+		}
+	case key.Matches(msg, m.keys.YankKey):
+		if row, ok := m.currentRow(); ok {
+			return m, yank("key", row.kv.Key)
+		}
 	case key.Matches(msg, m.keys.Delete):
 		if row, ok := m.currentRow(); ok {
 			m.delPrefix = m.treeMode && row.isDir && !row.isLeaf
@@ -381,6 +390,16 @@ func (m keysModel) loadKeys(scope string) tea.Cmd {
 			return wrapErr("list", err)
 		}
 		return keysLoadedMsg{scope: scope, items: items}
+	}
+}
+
+// yank copies text to the OS clipboard, reporting success or failure.
+func yank(what, text string) tea.Cmd {
+	return func() tea.Msg {
+		if err := clipboard.WriteAll(text); err != nil {
+			return wrapErr("copy "+what, err)
+		}
+		return statusMsg(fmt.Sprintf("copied %s (%d bytes)", what, len(text)))
 	}
 }
 
