@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -200,6 +201,61 @@ func (c *Client) Watch(ctx context.Context, prefix string) <-chan WatchEvent {
 		}
 	}()
 	return out
+}
+
+// exportFile is the on-disk format for dump/restore. []byte values marshal to
+// base64 automatically, so binary values round-trip safely.
+type exportFile struct {
+	Prefix string        `json:"prefix"`
+	Count  int           `json:"count"`
+	Keys   []exportEntry `json:"keys"`
+}
+
+type exportEntry struct {
+	Key   string `json:"key"`
+	Value []byte `json:"value"`
+}
+
+// ExportPrefix writes every key/value under prefix to path as JSON, returning
+// the number of keys exported.
+func (c *Client) ExportPrefix(ctx context.Context, prefix, path string) (int, error) {
+	items, err := c.List(ctx, prefix, true)
+	if err != nil {
+		return 0, err
+	}
+	ef := exportFile{Prefix: prefix, Count: len(items)}
+	for _, kv := range items {
+		ef.Keys = append(ef.Keys, exportEntry{Key: kv.Key, Value: kv.Value})
+	}
+	data, err := json.MarshalIndent(ef, "", "  ")
+	if err != nil {
+		return 0, err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return 0, err
+	}
+	return len(items), nil
+}
+
+// ImportFile reads a JSON dump and writes every key/value into etcd, returning
+// the number of keys written.
+func (c *Client) ImportFile(ctx context.Context, path string) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	var ef exportFile
+	if err := json.Unmarshal(data, &ef); err != nil {
+		return 0, fmt.Errorf("parse %s: %w", path, err)
+	}
+	n := 0
+	for _, e := range ef.Keys {
+		if _, err := c.c.Put(ctx, e.Key, string(e.Value)); err != nil {
+			return n, fmt.Errorf("put %s: %w", e.Key, err)
+		}
+		n++
+	}
+	return n, nil
 }
 
 // Members lists cluster members and probes per-endpoint status/health.

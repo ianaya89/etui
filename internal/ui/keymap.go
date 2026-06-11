@@ -21,6 +21,8 @@ type keyMap struct {
 	Collapse key.Binding
 	YankVal  key.Binding
 	YankKey  key.Binding
+	Export   key.Binding
+	Import   key.Binding
 	Help     key.Binding
 	Quit     key.Binding
 }
@@ -45,6 +47,8 @@ func defaultKeyMap() keyMap {
 		Collapse: key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "collapse")),
 		YankVal:  key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy value")),
 		YankKey:  key.NewBinding(key.WithKeys("Y"), key.WithHelp("Y", "copy key")),
+		Export:   key.NewBinding(key.WithKeys("E"), key.WithHelp("E", "export")),
+		Import:   key.NewBinding(key.WithKeys("I"), key.WithHelp("I", "import")),
 		Help:     key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
 		Quit:     key.NewBinding(key.WithKeys("q", "ctrl+c"), key.WithHelp("q", "quit")),
 	}

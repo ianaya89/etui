@@ -19,11 +19,13 @@ type keysMode int
 
 const (
 	modeBrowse keysMode = iota
-	modeFilter // live fuzzy find over loaded keys
-	modePrefix // change server-side scope prefix (reloads)
+	modeFilter          // live fuzzy find over loaded keys
+	modePrefix          // change server-side scope prefix (reloads)
 	modeEdit
 	modeConfirmDel
-	modeValue // full-screen scrollable value viewer
+	modeValue  // full-screen scrollable value viewer
+	modeExport // prompt for export file path
+	modeImport // prompt for import file path
 )
 
 // keyRow is a key currently visible in the list. In flat mode it carries
@@ -85,10 +87,10 @@ func newKeysModel(ctx context.Context, c *etcd.Client, st styles, km keyMap) key
 	in := textinput.New()
 	in.Prompt = "fuzzy> "
 	m := keysModel{
-		ctx:     ctx,
-		client:  c,
-		styles:  st,
-		keys:    km,
+		ctx:      ctx,
+		client:   c,
+		styles:   st,
+		keys:     km,
 		input:    in,
 		preview:  viewport.New(0, 0),
 		full:     viewport.New(0, 0),
@@ -101,7 +103,11 @@ func newKeysModel(ctx context.Context, c *etcd.Client, st styles, km keyMap) key
 func (m keysModel) Init() tea.Cmd { return m.loadKeys(m.scope) }
 
 func (m keysModel) capturingInput() bool {
-	return m.mode == modeFilter || m.mode == modePrefix || m.mode == modeEdit || m.mode == modeValue
+	switch m.mode {
+	case modeFilter, modePrefix, modeEdit, modeValue, modeExport, modeImport:
+		return true
+	}
+	return false
 }
 
 func (m *keysModel) setSize(w, h int) {
@@ -236,6 +242,27 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 		var cmd tea.Cmd
 		m.full, cmd = m.full.Update(msg)
 		return m, cmd
+
+	case modeExport, modeImport:
+		switch msg.String() {
+		case "enter":
+			path := m.input.Value()
+			mode := m.mode
+			m.mode = modeBrowse
+			if path == "" {
+				return m, func() tea.Msg { return statusMsg("cancelled (no path)") }
+			}
+			if mode == modeExport {
+				return m, m.exportCmd(path)
+			}
+			return m, m.importCmd(path)
+		case "esc":
+			m.mode = modeBrowse
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		return m, cmd
 	}
 
 	// Browse mode.
@@ -296,6 +323,20 @@ func (m keysModel) handleKey(msg tea.KeyMsg) (keysModel, tea.Cmd) {
 			m.editor.openEdit(m.selectedVal.Key, string(m.selectedVal.Value))
 			return m, m.editor.focusCmd()
 		}
+	case key.Matches(msg, m.keys.Export):
+		m.mode = modeExport
+		m.input.Prompt = "export to> "
+		m.input.SetValue("etcd-export.json")
+		m.input.CursorEnd()
+		m.input.Focus()
+		return m, textinput.Blink
+	case key.Matches(msg, m.keys.Import):
+		m.mode = modeImport
+		m.input.Prompt = "import from> "
+		m.input.SetValue("etcd-export.json")
+		m.input.CursorEnd()
+		m.input.Focus()
+		return m, textinput.Blink
 	case key.Matches(msg, m.keys.YankVal):
 		if m.selectedVal != nil {
 			return m, yank("value", string(m.selectedVal.Value))
@@ -470,6 +511,27 @@ func (m keysModel) deletePrefix(p string) tea.Cmd {
 	}
 }
 
+func (m keysModel) exportCmd(path string) tea.Cmd {
+	scope := m.scope
+	return func() tea.Msg {
+		n, err := m.client.ExportPrefix(m.ctx, scope, path)
+		if err != nil {
+			return wrapErr("export", err)
+		}
+		return statusMsg(fmt.Sprintf("exported %d key(s) under %q → %s", n, scope, path))
+	}
+}
+
+func (m keysModel) importCmd(path string) tea.Cmd {
+	return func() tea.Msg {
+		n, err := m.client.ImportFile(m.ctx, path)
+		if err != nil {
+			return wrapErr("import", err)
+		}
+		return opDoneMsg{status: fmt.Sprintf("imported %d key(s) from %s", n, path), reload: true}
+	}
+}
+
 func (m *keysModel) renderPreview() {
 	m.preview.SetContent(m.styles.formatValue(m.selectedVal, m.preview.Width))
 }
@@ -502,7 +564,7 @@ func (m keysModel) View() string {
 			prompt = fmt.Sprintf(" delete ALL keys under %q ? (y/n)", m.selectedKey)
 		}
 		return lipgloss.JoinVertical(lipgloss.Left, row, m.styles.warn.Render(prompt))
-	case modeFilter, modePrefix:
+	case modeFilter, modePrefix, modeExport, modeImport:
 		return lipgloss.JoinVertical(lipgloss.Left, row,
 			m.styles.statusBar.Width(m.width).Render(m.input.View()))
 	}
@@ -609,6 +671,10 @@ func (m keysModel) shortcuts() []shortcut {
 		return []shortcut{{"y", "delete"}, {"n", "cancel"}}
 	case modeValue:
 		return []shortcut{{"↑↓", "scroll"}, {"pgup/pgdn", "page"}, {"esc", "back"}}
+	case modeExport:
+		return []shortcut{{"type", "path"}, {"enter", "export"}, {"esc", "cancel"}}
+	case modeImport:
+		return []shortcut{{"type", "path"}, {"enter", "import"}, {"esc", "cancel"}}
 	case modeEdit:
 		return []shortcut{{"tab", "field"}, {"ctrl+s", "save"}, {"esc", "cancel"}}
 	default:
@@ -616,11 +682,13 @@ func (m keysModel) shortcuts() []shortcut {
 			return []shortcut{
 				{"↑↓", "move"}, {"←→", "fold"}, {"enter", "open"}, {"t", "flat"},
 				{"/", "find"}, {"n", "new"}, {"e", "edit"}, {"d", "del"},
+				{"E", "export"}, {"I", "import"},
 			}
 		}
 		return []shortcut{
 			{"↑↓", "move"}, {"enter", "view"}, {"t", "tree"}, {"/", "find"},
 			{"p", "scope"}, {"n", "new"}, {"e", "edit"}, {"d", "del"},
+			{"E", "export"}, {"I", "import"},
 		}
 	}
 }

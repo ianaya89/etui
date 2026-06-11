@@ -120,6 +120,43 @@ func TestAuthListing(t *testing.T) {
 	}
 }
 
+func TestExportImportRoundTrip(t *testing.T) {
+	c, ctx := testClient(t)
+	seed := map[string]string{
+		"/_io/a":   "alpha",
+		"/_io/b":   "bravo",
+		"/_io/sub": "charlie",
+	}
+	for k, v := range seed {
+		if err := c.Put(ctx, k, v); err != nil {
+			t.Fatalf("seed put: %v", err)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "dump.json")
+	n, err := c.ExportPrefix(ctx, "/_io/", path)
+	if err != nil || n != len(seed) {
+		t.Fatalf("export: n=%d err=%v", n, err)
+	}
+
+	// Wipe, then restore from the dump.
+	if _, err := c.DeletePrefix(ctx, "/_io/"); err != nil {
+		t.Fatalf("wipe: %v", err)
+	}
+	m, err := c.ImportFile(ctx, path)
+	if err != nil || m != len(seed) {
+		t.Fatalf("import: m=%d err=%v", m, err)
+	}
+
+	for k, want := range seed {
+		got, err := c.Get(ctx, k)
+		if err != nil || got == nil || string(got.Value) != want {
+			t.Errorf("restored %s: got=%v want=%q err=%v", k, got, want, err)
+		}
+	}
+	c.DeletePrefix(ctx, "/_io/")
+}
+
 func TestMaintenance(t *testing.T) {
 	c, ctx := testClient(t)
 

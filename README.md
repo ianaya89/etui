@@ -130,6 +130,10 @@ Browse keys with fuzzy search. The left pane lists keys; the right pane shows ke
 | `d` | Delete selected key, or all keys under a directory in tree mode (prompts `y/n`) |
 | `y` | Copy the selected value to the clipboard |
 | `Y` | Copy the selected key to the clipboard |
+| `E` | Export keys under the current scope to a JSON file (prompts for path) |
+| `I` | Import keys from a JSON file (prompts for path) |
+
+**Export/import**: `E` dumps every key/value under the current scope prefix to a JSON file (default `etcd-export.json`); values are base64-encoded so binary data round-trips safely. `I` reads such a file and writes every entry back with `Put`. The dump format is `{"prefix", "count", "keys": [{"key", "value"}]}`.
 
 **Tree view** (`t`) groups keys into an expandable hierarchy by splitting on `/`. Directories show a fold marker (`▸`/`▾`) and child count; expand with `→`/`l` or `Enter`, collapse with `←`/`h`. Deleting a directory node removes the whole subtree. Fuzzy find (`/`) always operates on the flat list.
 
