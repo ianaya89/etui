@@ -1,4 +1,4 @@
-module github.com/ianaya89/etcdtl-tui
+module github.com/ianaya89/etui
 
 go 1.26.2
 

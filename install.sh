@@ -1,14 +1,14 @@
 #!/bin/sh
 # etui installer — downloads the right release tarball and installs the binary.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ianaya89/etcdtl-tui/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ianaya89/etui/main/install.sh | sh
 #
 # Env overrides:
 #   ETUI_VERSION       tag to install (default: latest release)
 #   ETUI_INSTALL_DIR   install directory (default: ~/.local/bin)
 set -eu
 
-REPO="ianaya89/etcdtl-tui"
+REPO="ianaya89/etui"
 BINARY="etui"
 INSTALL_DIR="${ETUI_INSTALL_DIR:-$HOME/.local/bin}"
 

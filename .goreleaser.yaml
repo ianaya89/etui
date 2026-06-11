@@ -51,7 +51,7 @@ homebrew_casks:
       owner: ianaya89
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    homepage: "https://github.com/ianaya89/etcdtl-tui"
+    homepage: "https://github.com/ianaya89/etui"
     description: "Terminal UI for browsing and managing etcd clusters"
     # strip the macOS quarantine attribute so the binary runs without a prompt
     hooks:

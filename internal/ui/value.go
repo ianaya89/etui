@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
+	"github.com/ianaya89/etui/internal/etcd"
 )
 
 // formatValue builds the styled preview content for the selected key/value.

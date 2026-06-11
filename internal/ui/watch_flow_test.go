@@ -7,8 +7,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ianaya89/etcdtl-tui/internal/config"
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
+	"github.com/ianaya89/etui/internal/config"
+	"github.com/ianaya89/etui/internal/etcd"
 )
 
 // runCmd executes a single tea.Cmd with a timeout and returns its message.

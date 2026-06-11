@@ -4,7 +4,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
+	"github.com/ianaya89/etui/internal/etcd"
 )
 
 // treeNode is one segment in the key hierarchy built by splitting keys on "/".

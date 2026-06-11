@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
+	"github.com/ianaya89/etui/internal/etcd"
 )
 
 func enterKey() tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyEnter} }

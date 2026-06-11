@@ -8,9 +8,9 @@ import (
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ianaya89/etcdtl-tui/internal/config"
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
-	"github.com/ianaya89/etcdtl-tui/internal/ui"
+	"github.com/ianaya89/etui/internal/config"
+	"github.com/ianaya89/etui/internal/etcd"
+	"github.com/ianaya89/etui/internal/ui"
 )
 
 // version is injected at build time via -ldflags "-X main.version=...".

@@ -1,8 +1,8 @@
 # etui
 
-[![CI](https://github.com/ianaya89/etcdtl-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/ianaya89/etcdtl-tui/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/ianaya89/etcdtl-tui?sort=semver)](https://github.com/ianaya89/etcdtl-tui/releases)
-![Go](https://img.shields.io/github/go-mod/go-version/ianaya89/etcdtl-tui)
+[![CI](https://github.com/ianaya89/etui/actions/workflows/ci.yml/badge.svg)](https://github.com/ianaya89/etui/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ianaya89/etui?sort=semver)](https://github.com/ianaya89/etui/releases)
+![Go](https://img.shields.io/github/go-mod/go-version/ianaya89/etui)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A terminal UI for browsing and managing etcd clusters, built with Go and [Bubble Tea](https://github.com/charmbracelet/bubbletea). Five tabs cover the most common day-to-day tasks: **Keys** (browse, search, edit), **Watch** (live event stream), **Leases** (list and revoke), **Auth** (RBAC explorer), and **Cluster** (membership and maintenance).
@@ -34,7 +34,7 @@ Prebuilt binaries are published for:
 ### Install script
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/ianaya89/etcdtl-tui/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ianaya89/etui/main/install.sh | sh
 ```
 
 Downloads the right release tarball, verifies its checksum, and installs `etui` to `~/.local/bin`. Override with `ETUI_VERSION` (a specific tag) or `ETUI_INSTALL_DIR` (target directory).
@@ -47,13 +47,13 @@ brew install ianaya89/tap/etui
 
 ### Prebuilt binary
 
-Download the archive for your platform from the [Releases](https://github.com/ianaya89/etcdtl-tui/releases) page, extract it, and place `etui` somewhere on your `$PATH`.
+Download the archive for your platform from the [Releases](https://github.com/ianaya89/etui/releases) page, extract it, and place `etui` somewhere on your `$PATH`.
 
 ### From source
 
 ```sh
-git clone https://github.com/ianaya89/etcdtl-tui
-cd etcdtl-tui
+git clone https://github.com/ianaya89/etui
+cd etui
 go build -o bin/etui .
 ```
 
@@ -247,7 +247,7 @@ export ETCDCTL_KEY="/etc/ssl/etcd/client.key"
 ## Layout
 
 ```
-etcdtl-tui/
+etui/
 ├── main.go                      # entry point: config, client, tea.Program
 ├── go.mod
 ├── internal/

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ianaya89/etcdtl-tui/internal/config"
+	"github.com/ianaya89/etui/internal/config"
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 

@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ianaya89/etcdtl-tui/internal/etcd"
+	"github.com/ianaya89/etui/internal/etcd"
 )
 
 type clusterMode int
